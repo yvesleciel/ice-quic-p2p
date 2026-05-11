@@ -1,0 +1,45 @@
+sequenceDiagram
+    autonumber
+    participant A as Peer A (sender)
+    participant S as Signaling Server
+    participant B as Peer B (receiver)
+
+    A->>S: WS connect, JOIN { room, role:"send" }
+    B->>S: WS connect, JOIN { room, role:"recv" }
+    S-->>A: PEER_READY
+    S-->>B: PEER_READY
+
+    par Local ICE gathering
+        Note over A: ice4j Agent — gather<br/>host + srflx candidates
+    and
+        Note over B: ice4j Agent — gather<br/>host + srflx candidates
+    end
+
+    A->>S: ICE_INFO { ufrag, pwd, candidates[] }
+    S-->>B: ICE_INFO from A
+    B->>S: ICE_INFO { ufrag, pwd, candidates[] }
+    S-->>A: ICE_INFO from B
+
+    Note over A,B: Both feed remote info into ice4j<br/>and start connectivity checks
+
+    A-->>B: STUN binding requests
+    B-->>A: STUN binding responses
+    B-->>A: STUN binding requests
+    A-->>B: STUN binding responses
+
+    Note over A,B: ICE state COMPLETED<br/>selected pair = shared UDP socket
+
+    Note over A,B: QUIC handshake on the selected UDP socket
+    A->>B: QUIC Initial (TLS 1.3 ClientHello)
+    B->>A: QUIC Initial (TLS 1.3 ServerHello)
+    A->>B: QUIC Handshake (Finished)
+    B->>A: QUIC Handshake (Finished)
+
+    Note over A,B: QUIC connection established (1-RTT)
+
+    A->>B: QUIC stream — file bytes
+    B-->>A: QUIC ACKs
+    Note over B: write bytes to disk
+
+    A->>B: CONNECTION_CLOSE
+    Note over A,B: Done

@@ -22,7 +22,7 @@ public class SignalingClient extends WebSocketClient {
     private volatile SignalingMessage remoteIceInfo = null;
 
     private final Object quicLock = new Object();
-    private volatile Integer remoteQuicPort = null;
+    private volatile boolean quicReady = false;
 
     public SignalingClient(URI uri) {
         super(uri);
@@ -57,7 +57,7 @@ public class SignalingClient extends WebSocketClient {
             }
             case "QUIC_READY" -> {
                 synchronized (quicLock) {
-                    remoteQuicPort = msg.quicPort;
+                    quicReady = true;
                     quicLock.notifyAll();
                 }
             }
@@ -103,15 +103,14 @@ public class SignalingClient extends WebSocketClient {
         }
     }
 
-    public int awaitQuicReady(long timeoutMs) throws InterruptedException, TimeoutException {
+    public void awaitQuicReady(long timeoutMs) throws InterruptedException, TimeoutException {
         long deadline = System.currentTimeMillis() + timeoutMs;
         synchronized (quicLock) {
-            while (remoteQuicPort == null) {
+            while (!quicReady) {
                 long remaining = deadline - System.currentTimeMillis();
                 if (remaining <= 0) throw new TimeoutException("No QUIC_READY received within " + timeoutMs + " ms");
                 quicLock.wait(remaining);
             }
-            return remoteQuicPort;
         }
     }
 }

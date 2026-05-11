@@ -21,11 +21,10 @@ import java.util.Map;
  * The signaling server must already be running:
  *   java -cp app.jar org.utech.SignalingServerMain [port]
  *
- * V1 note: QUIC runs on a separate UDP socket from ICE. The ICE phase
- * discovers the reachable remote IP; QUIC then connects to that IP on a
- * port exchanged via the signaling channel (QUIC_READY message). This
- * works on LAN / loopback. Full socket-sharing (same port for ICE + QUIC)
- * is planned for a later milestone.
+ * V1b: QUIC runs on the ICE-selected socket.
+ * - Receiver: Kwik server bound directly to the ICE socket (MultiplexingDatagramSocket).
+ * - Sender: IceQuicProxy bridges Kwik (loopback) to the ICE socket so that QUIC
+ *   packets on the wire use the ICE ports — NAT hole-punching is preserved.
  */
 public class App {
 
@@ -75,16 +74,20 @@ public class App {
         log.info("Remote ICE_INFO received ({} candidates)", remoteIce.candidates.size());
 
         ice.applyRemote(remoteIce);
-        String remoteIp = ice.startAndWait(ICE_TIMEOUT);
+        IceAgentRunner.IceResult iceResult = ice.startAndWait(ICE_TIMEOUT);
+        log.info("ICE done — remote addr: {}", iceResult.remoteAddr());
 
         // ── 3. QUIC ─────────────────────────────────────────────────────────
         if ("recv".equals(role)) {
             Path outPath = Paths.get(opts.getOrDefault("out", "received.bin"));
             QuicTransport quic = new QuicTransport(outPath);
-            int quicPort = quic.startServer();
 
-            sig.sendMessage(SignalingMessage.quicReady(quicPort));
-            log.info("QUIC_READY sent (port {})", quicPort);
+            // Kwik server binds to the ICE socket — same port, no separate announcement
+            quic.startServer(iceResult.appSocket());
+
+            // Signal that QUIC server is ready
+            sig.sendMessage(SignalingMessage.quicReady());
+            log.info("QUIC_READY sent");
 
             quic.awaitDone(QUIC_TIMEOUT);
             log.info("Done. File written to: {}", outPath.toAbsolutePath());
@@ -96,11 +99,12 @@ public class App {
                 System.exit(1);
             }
 
-            int quicPort = sig.awaitQuicReady(PEER_TIMEOUT);
-            log.info("QUIC_READY received — receiver is at {}:{}", remoteIp, quicPort);
+            // Wait for receiver's QUIC server to be ready
+            sig.awaitQuicReady(PEER_TIMEOUT);
+            log.info("QUIC_READY received — connecting to {}", iceResult.remoteAddr());
 
             Path file = Paths.get(filePath);
-            new QuicTransport(null).send(remoteIp, quicPort, file);
+            new QuicTransport(null).send(iceResult.appSocket(), iceResult.remoteAddr(), file);
             log.info("Done. File sent: {}", file.toAbsolutePath());
         }
 

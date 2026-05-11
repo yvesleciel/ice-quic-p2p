@@ -1,0 +1,17 @@
+flowchart LR
+    subgraph PeerA["Peer A — sender"]
+        AppA["CLI App<br/>(ICE + QUIC)"]
+    end
+
+    subgraph PeerB["Peer B — receiver"]
+        AppB["CLI App<br/>(ICE + QUIC)"]
+    end
+
+    Signal[("Signaling Server<br/>WebSocket relay")]
+    Stun[("STUN server<br/>(public)")]
+
+    AppA <-. "WS — JSON" .-> Signal
+    AppB <-. "WS — JSON" .-> Signal
+    AppA <-. "STUN binding" .-> Stun
+    AppB <-. "STUN binding" .-> Stun
+    AppA <==>|"ICE-negotiated UDP path<br/>QUIC handshake + streams"| AppB

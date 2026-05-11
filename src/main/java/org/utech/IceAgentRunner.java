@@ -7,6 +7,8 @@ import org.ice4j.ice.harvest.StunCandidateHarvester;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.net.DatagramSocket;
+import java.net.InetSocketAddress;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -24,6 +26,8 @@ public class IceAgentRunner {
     private final boolean controlling;
     private Agent agent;
     private Component component;
+
+    public record IceResult(DatagramSocket appSocket, InetSocketAddress remoteAddr) {}
 
     public IceAgentRunner(boolean controlling) {
         this.controlling = controlling;
@@ -98,9 +102,10 @@ public class IceAgentRunner {
     /**
      * Starts connectivity checks and blocks until ICE reaches COMPLETED (or times out).
      *
-     * @return the remote IP from the selected candidate pair
+     * @return IceResult with the app-level DatagramSocket (non-STUN traffic only)
+     *         and the remote transport address from the selected pair
      */
-    public String startAndWait(long timeoutMs) throws Exception {
+    public IceResult startAndWait(long timeoutMs) throws Exception {
         CountDownLatch done = new CountDownLatch(1);
         AtomicBoolean failed = new AtomicBoolean(false);
 
@@ -134,7 +139,11 @@ public class IceAgentRunner {
                 localIp, localPort, remoteIp, remotePort,
                 selected.getRemoteCandidate().getType());
 
-        return remoteIp;
+        // component.getSocket() returns a MultiplexingDatagramSocket that delivers
+        // only non-STUN packets — safe to hand directly to QUIC layer.
+        DatagramSocket appSocket = component.getSocket();
+        InetSocketAddress remoteAddr = new InetSocketAddress(remoteIp, remotePort);
+        return new IceResult(appSocket, remoteAddr);
     }
 
     private String typeString(CandidateType type) {

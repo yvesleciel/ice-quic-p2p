@@ -41,10 +41,9 @@ public class SignalingMessage {
         return m;
     }
 
-    public static SignalingMessage quicReady(int port) {
+    public static SignalingMessage quicReady() {
         SignalingMessage m = new SignalingMessage();
         m.type = "QUIC_READY";
-        m.quicPort = port;
         return m;
     }
 

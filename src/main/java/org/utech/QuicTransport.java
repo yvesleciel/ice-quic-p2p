@@ -25,17 +25,16 @@ import java.util.concurrent.TimeoutException;
 /**
  * Thin wrapper around Kwik (QUIC library).
  *
- * V1 limitation: QUIC uses its own UDP socket, separate from the ICE socket.
- * This means true socket multiplexing (STUN + QUIC on the same port) is NOT
- * implemented yet. The ICE phase establishes the reachable remote IP; QUIC
- * then connects to that IP on a separately negotiated port (via QUIC_READY).
- * This works on LAN / same-host tests. NAT traversal over the ICE socket
- * is planned for a later milestone.
+ * V1b: QUIC runs on the ICE-selected UDP socket.
+ *
+ * Receiver: ServerConnector.withSocket(iceSocket) — Kwik server bound to the ICE port.
+ * Sender:   IceQuicProxy bridges the Kwik client (loopback) to the ICE socket,
+ *           so QUIC packets on the wire use the ICE-selected ports.
  */
 public class QuicTransport {
 
     private static final Logger log = LoggerFactory.getLogger(QuicTransport.class);
-    private static final String ALPN = "p2p";
+    private static final String ALPN        = "p2p";
     private static final char[] KS_PASSWORD = "changeit".toCharArray();
     private static final String KS_ALIAS    = "server";
 
@@ -51,17 +50,16 @@ public class QuicTransport {
     }
 
     /**
-     * Starts a Kwik QUIC server on a free UDP port.
+     * Starts the Kwik QUIC server on the ICE-selected socket.
+     * The port is the ICE local port — no separate port announcement needed.
      *
-     * @return the local port the server is listening on
+     * @param iceSocket the MultiplexingDatagramSocket from component.getSocket()
      */
-    public int startServer() throws Exception {
+    public void startServer(DatagramSocket iceSocket) throws Exception {
         KeyStore ks = CertUtil.generateSelfSigned(KS_ALIAS, KS_PASSWORD);
 
-        int port = findFreeUdpPort();
-
         serverConnector = ServerConnector.builder()
-                .withPort(port)
+                .withSocket(iceSocket)
                 .withKeyStore(ks, KS_ALIAS, KS_PASSWORD)
                 .withLogger(new SysOutLogger())
                 .build();
@@ -79,8 +77,7 @@ public class QuicTransport {
         });
 
         serverConnector.start();
-        log.info("QUIC server listening on UDP port {}", port);
-        return port;
+        log.info("QUIC server on ICE socket port {}", iceSocket.getLocalPort());
     }
 
     private void handleIncomingStream(QuicStream stream) {
@@ -120,44 +117,47 @@ public class QuicTransport {
 
     /**
      * Connects to the receiver as a QUIC client and streams the file.
+     * Uses IceQuicProxy so that QUIC packets travel through the ICE socket.
+     *
+     * @param iceSocket     the sender's MultiplexingDatagramSocket from component.getSocket()
+     * @param remoteIceAddr the receiver's ICE transport address (selected pair remote)
+     * @param file          file to send
      */
-    public void send(String remoteIp, int remoteQuicPort, Path file) throws Exception {
-        String host = remoteIp.contains(":") ? "[" + remoteIp + "]" : remoteIp;
-        URI uri = URI.create("https://" + host + ":" + remoteQuicPort);
-        log.info("Connecting QUIC to {}", uri);
+    public void send(DatagramSocket iceSocket, InetSocketAddress remoteIceAddr, Path file) throws Exception {
+        try (IceQuicProxy proxy = new IceQuicProxy(iceSocket, remoteIceAddr)) {
+            proxy.start();
 
-        QuicClientConnection connection = QuicClientConnection.newBuilder()
-                .uri(uri)
-                .applicationProtocol(ALPN)
-                .noServerCertificateCheck()
-                .logger(new SysOutLogger())
-                .build();
+            // Kwik connects to the loopback proxy; the proxy relays via the ICE socket
+            URI uri = URI.create("https://localhost:" + proxy.getProxyPort());
+            log.info("Connecting QUIC via ICE proxy (loopback:{}) → {}",
+                    proxy.getProxyPort(), remoteIceAddr);
 
-        connection.connect();
-        log.info("QUIC handshake complete");
+            QuicClientConnection connection = QuicClientConnection.newBuilder()
+                    .uri(uri)
+                    .applicationProtocol(ALPN)
+                    .noServerCertificateCheck()
+                    .logger(new SysOutLogger())
+                    .build();
 
-        // Bidirectional stream: sender writes, receiver reads via acceptPeerInitiatedStream
-        QuicStream stream = connection.createStream(false);
+            connection.connect();
+            log.info("QUIC handshake complete");
 
-        try (OutputStream out = stream.getOutputStream();
-             InputStream in = Files.newInputStream(file)) {
-            byte[] buf = new byte[65536];
-            long total = 0;
-            int n;
-            while ((n = in.read(buf)) != -1) {
-                out.write(buf, 0, n);
-                total += n;
+            QuicStream stream = connection.createStream(false);
+
+            try (OutputStream out = stream.getOutputStream();
+                 InputStream in = Files.newInputStream(file)) {
+                byte[] buf = new byte[65536];
+                long total = 0;
+                int n;
+                while ((n = in.read(buf)) != -1) {
+                    out.write(buf, 0, n);
+                    total += n;
+                }
+                log.info("Sent {} bytes", total);
             }
-            log.info("Sent {} bytes", total);
-        }
 
-        connection.close();
-        log.info("QUIC connection closed");
-    }
-
-    private static int findFreeUdpPort() throws Exception {
-        try (DatagramSocket s = new DatagramSocket(new InetSocketAddress(0))) {
-            return s.getLocalPort();
+            connection.close();
+            log.info("QUIC connection closed");
         }
     }
 }
