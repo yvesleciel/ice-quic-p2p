@@ -1,4 +1,4 @@
-package org.utech;
+package org.utech.signaling;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;

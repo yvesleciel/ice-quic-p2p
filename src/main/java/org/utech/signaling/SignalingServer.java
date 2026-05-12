@@ -1,4 +1,4 @@
-package org.utech;
+package org.utech.signaling;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.java_websocket.WebSocket;
@@ -16,7 +16,7 @@ public class SignalingServer extends WebSocketServer {
     private static final Logger log = LoggerFactory.getLogger(SignalingServer.class);
 
     private final ObjectMapper json = new ObjectMapper();
-    private final Map<String, Room> rooms = new ConcurrentHashMap<>();
+    private final Map<String, Room> rooms     = new ConcurrentHashMap<>();
     private final Map<WebSocket, Room> connToRoom = new ConcurrentHashMap<>();
 
     public SignalingServer(int port) {
@@ -44,7 +44,6 @@ public class SignalingServer extends WebSocketServer {
             if ("JOIN".equals(msg.type)) {
                 handleJoin(conn, msg);
             } else {
-                // Relay everything else (ICE_INFO, QUIC_READY, …) to the other peer.
                 Room room = connToRoom.get(conn);
                 if (room != null) {
                     room.relay(conn, raw);

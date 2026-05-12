@@ -1,4 +1,4 @@
-package org.utech;
+package org.utech.signaling;
 
 import org.java_websocket.WebSocket;
 
@@ -7,7 +7,7 @@ import java.util.concurrent.atomic.AtomicReference;
 public class Room {
 
     private final String id;
-    private final AtomicReference<WebSocket> sender = new AtomicReference<>();
+    private final AtomicReference<WebSocket> sender   = new AtomicReference<>();
     private final AtomicReference<WebSocket> receiver = new AtomicReference<>();
 
     public Room(String id) {

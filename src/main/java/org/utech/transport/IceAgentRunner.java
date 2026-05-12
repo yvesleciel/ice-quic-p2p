@@ -1,4 +1,4 @@
-package org.utech;
+package org.utech.transport;
 
 import org.ice4j.Transport;
 import org.ice4j.TransportAddress;
@@ -6,6 +6,8 @@ import org.ice4j.ice.*;
 import org.ice4j.ice.harvest.StunCandidateHarvester;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.utech.signaling.CandidateInfo;
+import org.utech.signaling.SignalingMessage;
 
 import java.net.DatagramSocket;
 import java.net.InetSocketAddress;
@@ -27,6 +29,7 @@ public class IceAgentRunner {
     private Agent agent;
     private Component component;
 
+    /** Result of a completed ICE negotiation. */
     public record IceResult(DatagramSocket appSocket, InetSocketAddress remoteAddr) {}
 
     public IceAgentRunner(boolean controlling) {
@@ -45,7 +48,6 @@ public class IceAgentRunner {
         agent.addCandidateHarvester(new StunCandidateHarvester(stunAddr));
 
         IceMediaStream stream = agent.createMediaStream(STREAM_NAME);
-        // createComponent allocates all local candidates (host + srflx via STUN)
         component = agent.createComponent(stream, 5000, 5000, 6000);
 
         log.info("ICE gathering done — {} local candidates:", component.getLocalCandidates().size());
@@ -56,13 +58,8 @@ public class IceAgentRunner {
         }
     }
 
-    public String getLocalUfrag() {
-        return agent.getLocalUfrag();
-    }
-
-    public String getLocalPassword() {
-        return agent.getLocalPassword();
-    }
+    public String getLocalUfrag()     { return agent.getLocalUfrag(); }
+    public String getLocalPassword()  { return agent.getLocalPassword(); }
 
     public List<CandidateInfo> getLocalCandidateInfos() {
         List<CandidateInfo> infos = new ArrayList<>();
@@ -91,7 +88,6 @@ public class IceAgentRunner {
 
         for (CandidateInfo c : iceInfo.candidates) {
             TransportAddress addr = new TransportAddress(c.ip, c.port, Transport.UDP);
-            // related candidate (base for srflx/relay) is not needed for connectivity checks
             RemoteCandidate rc = new RemoteCandidate(
                     addr, component, typeEnum(c.type), c.foundation, c.priority, null);
             component.addRemoteCandidate(rc);
@@ -102,12 +98,11 @@ public class IceAgentRunner {
     /**
      * Starts connectivity checks and blocks until ICE reaches COMPLETED (or times out).
      *
-     * @return IceResult with the app-level DatagramSocket (non-STUN traffic only)
-     *         and the remote transport address from the selected pair
+     * @return IceResult with the app-level DatagramSocket and the remote transport address
      */
     public IceResult startAndWait(long timeoutMs) throws Exception {
-        CountDownLatch done = new CountDownLatch(1);
-        AtomicBoolean failed = new AtomicBoolean(false);
+        CountDownLatch done   = new CountDownLatch(1);
+        AtomicBoolean  failed = new AtomicBoolean(false);
 
         agent.addStateChangeListener(evt -> {
             IceProcessingState state = (IceProcessingState) evt.getNewValue();
@@ -139,10 +134,8 @@ public class IceAgentRunner {
                 localIp, localPort, remoteIp, remotePort,
                 selected.getRemoteCandidate().getType());
 
-        // component.getSocket() returns a MultiplexingDatagramSocket that delivers
-        // only non-STUN packets — safe to hand directly to QUIC layer.
-        DatagramSocket appSocket = component.getSocket();
-        InetSocketAddress remoteAddr = new InetSocketAddress(remoteIp, remotePort);
+        DatagramSocket    appSocket   = component.getSocket();
+        InetSocketAddress remoteAddr  = new InetSocketAddress(remoteIp, remotePort);
         return new IceResult(appSocket, remoteAddr);
     }
 

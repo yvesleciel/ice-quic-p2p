@@ -1,4 +1,4 @@
-package org.utech;
+package org.utech.transport;
 
 import org.bouncycastle.cert.X509v3CertificateBuilder;
 import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter;
@@ -18,6 +18,8 @@ import java.util.Date;
 
 public class CertUtil {
 
+    private CertUtil() {}
+
     public static KeyStore generateSelfSigned(String alias, char[] password) throws Exception {
         KeyPairGenerator kpg = KeyPairGenerator.getInstance("RSA");
         kpg.initialize(2048);
@@ -26,16 +28,14 @@ public class CertUtil {
         X500Principal subject = new X500Principal("CN=ice-quic-p2p-test");
         BigInteger serial = BigInteger.valueOf(System.currentTimeMillis());
         Date notBefore = Date.from(Instant.now().minus(1, ChronoUnit.DAYS));
-        Date notAfter = Date.from(Instant.now().plus(365, ChronoUnit.DAYS));
+        Date notAfter  = Date.from(Instant.now().plus(365, ChronoUnit.DAYS));
 
         X509v3CertificateBuilder builder = new JcaX509v3CertificateBuilder(
                 subject, serial, notBefore, notAfter, subject, kp.getPublic());
 
-        ContentSigner signer = new JcaContentSignerBuilder("SHA256withRSA")
-                .build(kp.getPrivate());
+        ContentSigner signer = new JcaContentSignerBuilder("SHA256withRSA").build(kp.getPrivate());
 
-        X509Certificate cert = new JcaX509CertificateConverter()
-                .getCertificate(builder.build(signer));
+        X509Certificate cert = new JcaX509CertificateConverter().getCertificate(builder.build(signer));
 
         KeyStore ks = KeyStore.getInstance("PKCS12");
         ks.load(null, password);

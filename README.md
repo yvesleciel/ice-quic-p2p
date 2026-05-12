@@ -259,20 +259,36 @@ Platform-specific concerns (server, Android, etc.) are treated as **implementati
 ```text
 src/
   main/java/org/utech/
-    App.java                  CLI entry point (peer)
-    SignalingServerMain.java  CLI entry point (signaling server)
-    SignalingServer.java      WebSocket signaling server
-    SignalingClient.java      WebSocket signaling client
-    SignalingMessage.java     Signaling protocol POJOs
-    CandidateInfo.java        ICE candidate JSON representation
-    IceAgentRunner.java       ice4j wrapper (gather, check, wait)
-    IceQuicProxy.java         In-process UDP bridge (sender side)
-    QuicTransport.java        Kwik wrapper (server + client)
-    CertUtil.java             Self-signed TLS certificate generator
+    App.java                         CLI entry point (peer)
+    SignalingServerMain.java         CLI entry point (signaling server)
+
+    signaling/
+      SignalingChannel.java          Interface: contract used by App (swappable in V2)
+      SignalingClient.java           WebSocket implementation of SignalingChannel
+      SignalingServer.java           WebSocket relay server
+      SignalingMessage.java          Protocol POJOs (JOIN / PEER_READY / ICE_INFO / QUIC_READY)
+      CandidateInfo.java             ICE candidate JSON representation
+      Room.java                      Pairs two peers, relays messages
+
+    transport/
+      IceAgentRunner.java            ice4j wrapper: gather → check → IceResult
+      IceQuicProxy.java              In-process UDP loopback bridge (sender side)
+      QuicReceiver.java              Kwik server bound to the ICE socket
+      QuicSender.java                Kwik client via IceQuicProxy
+      CertUtil.java                  Self-signed TLS certificate generator
+
+  test/java/org/utech/
+    SignalingMessageTest.java        JSON roundtrip — all message types
+    RoomTest.java                    Room state machine
+    IceQuicProxyTest.java            UDP relay: forward / reverse / close
+    QuicTransferIntegrationTest.java E2E QUIC transfer over loopback (27B / 1KB / 64KB / SHA-256)
+    SignalingClientIntegrationTest.java Full signaling flow against in-process server
+
 docs/
-  architecture.md             Architecture overview
-  diagrams/                   Mermaid diagram sources
-  how-it-works.md             Student-friendly explainer
+  architecture.md                    Architecture overview
+  diagrams/                          Mermaid diagram sources
+  how-it-works.md                    Student-friendly explainer
+  nlnet-phase2-preparation.md        NLnet Phase 2 preparation document
 ```
 
 ---

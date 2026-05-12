@@ -2,6 +2,12 @@ package org.utech;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.utech.signaling.SignalingChannel;
+import org.utech.signaling.SignalingClient;
+import org.utech.signaling.SignalingMessage;
+import org.utech.transport.IceAgentRunner;
+import org.utech.transport.QuicReceiver;
+import org.utech.transport.QuicSender;
 
 import java.net.URI;
 import java.nio.file.Path;
@@ -20,11 +26,6 @@ import java.util.Map;
  *
  * The signaling server must already be running:
  *   java -cp app.jar org.utech.SignalingServerMain [port]
- *
- * V1b: QUIC runs on the ICE-selected socket.
- * - Receiver: Kwik server bound directly to the ICE socket (MultiplexingDatagramSocket).
- * - Sender: IceQuicProxy bridges Kwik (loopback) to the ICE socket so that QUIC
- *   packets on the wire use the ICE ports — NAT hole-punching is preserved.
  */
 public class App {
 
@@ -49,8 +50,9 @@ public class App {
         }
 
         // ── 1. Signaling ────────────────────────────────────────────────────
-        SignalingClient sig = new SignalingClient(URI.create(signal));
-        sig.connectBlocking();
+        SignalingClient sigClient = new SignalingClient(URI.create(signal));
+        sigClient.connectBlocking();
+        SignalingChannel sig = sigClient;   // program against the interface
         log.info("Connected to signaling server at {}", signal);
 
         sig.sendMessage(SignalingMessage.join(room, role));
@@ -80,17 +82,15 @@ public class App {
         // ── 3. QUIC ─────────────────────────────────────────────────────────
         if ("recv".equals(role)) {
             Path outPath = Paths.get(opts.getOrDefault("out", "received.bin"));
-            QuicTransport quic = new QuicTransport(outPath);
 
-            // Kwik server binds to the ICE socket — same port, no separate announcement
-            quic.startServer(iceResult.appSocket());
+            try (QuicReceiver receiver = new QuicReceiver(outPath)) {
+                receiver.startServer(iceResult.appSocket());
+                sig.sendMessage(SignalingMessage.quicReady());
+                log.info("QUIC_READY sent");
 
-            // Signal that QUIC server is ready
-            sig.sendMessage(SignalingMessage.quicReady());
-            log.info("QUIC_READY sent");
-
-            quic.awaitDone(QUIC_TIMEOUT);
-            log.info("Done. File written to: {}", outPath.toAbsolutePath());
+                long bytes = receiver.awaitDone(QUIC_TIMEOUT);
+                log.info("Done. {} bytes received → {}", bytes, outPath.toAbsolutePath());
+            }
 
         } else {
             String filePath = opts.get("file");
@@ -99,16 +99,15 @@ public class App {
                 System.exit(1);
             }
 
-            // Wait for receiver's QUIC server to be ready
             sig.awaitQuicReady(PEER_TIMEOUT);
             log.info("QUIC_READY received — connecting to {}", iceResult.remoteAddr());
 
-            Path file = Paths.get(filePath);
-            new QuicTransport(null).send(iceResult.appSocket(), iceResult.remoteAddr(), file);
-            log.info("Done. File sent: {}", file.toAbsolutePath());
+            Path file  = Paths.get(filePath);
+            long bytes = QuicSender.send(iceResult.appSocket(), iceResult.remoteAddr(), file);
+            log.info("Done. {} bytes sent from {}", bytes, file.toAbsolutePath());
         }
 
-        sig.closeBlocking();
+        sigClient.closeBlocking();
     }
 
     private static Map<String, String> parseArgs(String[] args) {
