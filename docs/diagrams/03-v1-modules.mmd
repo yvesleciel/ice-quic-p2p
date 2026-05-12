@@ -1,0 +1,31 @@
+flowchart TB
+    subgraph cli["CLI entry points"]
+        AppMain["App.main<br/>peer (--role send|recv)"]
+        SrvMain["SignalingServerMain.main<br/>relay"]
+    end
+
+    subgraph peer["Peer-side"]
+        Sig["SignalingClient<br/>(Java-WebSocket)"]
+        IceR["IceAgentRunner<br/>(ice4j)"]
+        QuicR["QuicTransport<br/>(Kwik)"]
+        Codec["CandidateCodec<br/>JSON ⇄ ice4j Candidate"]
+        Msg["SignalingMessage<br/>JOIN / PEER_READY / ICE_INFO"]
+    end
+
+    subgraph server["Server-side"]
+        Room["Room<br/>(2 peers max)"]
+        WS["SignalingServer<br/>(Java-WebSocket)"]
+    end
+
+    AppMain --> Sig
+    AppMain --> IceR
+    AppMain --> QuicR
+    IceR --> Codec
+    IceR -. "selected DatagramSocket" .-> QuicR
+    Sig --> Msg
+    Codec --> Msg
+    SrvMain --> WS
+    WS --> Room
+    WS --> Msg
+
+    Sig <-. "JSON over WS" .-> WS
